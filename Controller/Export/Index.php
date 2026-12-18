@@ -126,11 +126,16 @@ class Index implements HttpGetActionInterface
                 return $this->errorResponse($result, 'Export list is disabled', 403);
             }
 
-            // Export products (PrestaShop-compatible pagination: limit/offset)
+            // Export products (PrestaShop-compatible pagination: limit/offset).
+            // Pagination is always enforced: a missing or oversized limit still
+            // yields a bounded page instead of the whole catalog.
             $limit = (int) $this->request->getParam('limit', ProductExporter::DEFAULT_LIMIT);
             $offset = (int) $this->request->getParam('offset', 0);
             if ($limit <= 0) {
                 $limit = ProductExporter::DEFAULT_LIMIT;
+            }
+            if ($limit > ProductExporter::MAX_LIMIT) {
+                $limit = ProductExporter::MAX_LIMIT;
             }
             if ($offset < 0) {
                 $offset = 0;

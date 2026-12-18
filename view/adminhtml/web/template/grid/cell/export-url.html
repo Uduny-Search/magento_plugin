@@ -1,0 +1,9 @@
+<div class="uduny-export-url" data-bind="visible: getUrl($row)">
+    <input type="text" readonly="readonly"
+           class="uduny-export-url__input"
+           onclick="this.select();"
+           data-bind="value: getUrl($row), click: function () { $element.select(); }" />
+    <button type="button" class="uduny-export-url__copy action-secondary"
+            data-bind="click: function (data, event) { copy(getUrl($row), $row); return false; },
+                       text: isCopied($row) ? 'Copied!' : 'Copy'"></button>
+</div>

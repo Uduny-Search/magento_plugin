@@ -127,11 +127,13 @@ The feed is paginated (same contract as the PrestaShop integration):
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `limit` | `100` | Products per page |
+| `limit` | `100` | Products per page (capped at `1000`) |
 | `offset` | `0` | Starting offset |
 | `request_total` | – | Set to `1` to include the full product count as `total` |
 
-When `request_total=1`, the response includes a `total` field with the number of products matching the export list (ignoring pagination); otherwise the `total` key is omitted. Products are ordered by `entity_id` ascending so consecutive pages are stable.
+Pagination is **always enforced**: even without any querystring, or with an oversized `limit`, the feed returns at most `1000` products per request instead of the whole catalog. When `request_total=1`, the response includes a `total` field with the number of products matching the export list (ignoring pagination); otherwise the `total` key is omitted. Products are ordered by `entity_id` ascending so consecutive pages are stable.
+
+The admin **Uduny → Export Lists** grid shows each list's external URL with a **Copy** button.
 
 #### Example Request
 ```bash

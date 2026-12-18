@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-18
+
+### Added
+- **External URL column with Copy button** on the admin Export Lists grid: shows the public feed URL (`/uduny/export/{slug}`) for each list and copies it to the clipboard in one click.
+
+### Changed
+- Pagination is now always enforced: the feed never returns the whole catalog in a single request. `limit` is clamped to the new `ProductExporter::MAX_LIMIT` (1000); a missing or oversized `limit` still yields a bounded page.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

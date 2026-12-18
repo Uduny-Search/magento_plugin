@@ -150,6 +150,16 @@
             </settings>
         </column>
 
+        <!-- External URL Column (with Copy button) -->
+        <column name="export_url" class="UnusualDope\Uduny\Ui\Component\Listing\Column\ExportUrl" sortOrder="45" component="UnusualDope_Uduny/js/grid/cell/export-url">
+            <settings>
+                <label translate="true">External URL</label>
+                <bodyTmpl>UnusualDope_Uduny/grid/cell/export-url</bodyTmpl>
+                <sortable>false</sortable>
+                <filter>false</filter>
+            </settings>
+        </column>
+
         <!-- Status Filter Column -->
         <column name="status_filter" sortOrder="50" component="Magento_Ui/js/grid/columns/select">
             <settings>

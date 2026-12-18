@@ -111,10 +111,17 @@ class ProductExporter
     public const DEFAULT_LIMIT = 100;
 
     /**
+     * Hard upper bound for the number of products returned in a single request.
+     * Pagination is always enforced: even without a querystring, or with an
+     * oversized `limit`, the feed never returns the whole catalog at once.
+     */
+    public const MAX_LIMIT = 1000;
+
+    /**
      * Export products based on export list configuration.
      *
      * Pagination follows the PrestaShop integration contract:
-     *   - `limit`  products per page (default 100)
+     *   - `limit`  products per page (default 100, capped at MAX_LIMIT)
      *   - `offset` starting offset (default 0)
      *
      * @param ExportListInterface $exportList
@@ -124,6 +131,17 @@ class ProductExporter
      */
     public function export(ExportListInterface $exportList, int $limit = self::DEFAULT_LIMIT, int $offset = 0): array
     {
+        // Always enforce pagination: never allow an unbounded page size.
+        if ($limit <= 0) {
+            $limit = self::DEFAULT_LIMIT;
+        }
+        if ($limit > self::MAX_LIMIT) {
+            $limit = self::MAX_LIMIT;
+        }
+        if ($offset < 0) {
+            $offset = 0;
+        }
+
         $this->logger->debug('Starting export for: ' . $exportList->getName());
 
         $storeId = (int) ($exportList->getStoreId() ?: $this->storeManager->getStore()->getId());
