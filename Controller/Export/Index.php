@@ -126,18 +126,36 @@ class Index implements HttpGetActionInterface
                 return $this->errorResponse($result, 'Export list is disabled', 403);
             }
 
-            // Export products
-            $products = $this->productExporter->export($exportList);
+            // Export products (PrestaShop-compatible pagination: limit/offset)
+            $limit = (int) $this->request->getParam('limit', ProductExporter::DEFAULT_LIMIT);
+            $offset = (int) $this->request->getParam('offset', 0);
+            if ($limit <= 0) {
+                $limit = ProductExporter::DEFAULT_LIMIT;
+            }
+            if ($offset < 0) {
+                $offset = 0;
+            }
+
+            $products = $this->productExporter->export($exportList, $limit, $offset);
 
             $this->logger->info('Export completed', [
                 'slug' => $slug,
                 'count' => count($products),
+                'limit' => $limit,
+                'offset' => $offset,
             ]);
 
             // Return Uduny JSON feed format
-            return $result->setData([
-                'items' => $products,
-            ]);
+            $data = [];
+
+            // Add total count when explicitly requested (?request_total=1)
+            if ((int) $this->request->getParam('request_total', 0) === 1) {
+                $data['total'] = $this->productExporter->getTotal($exportList);
+            }
+
+            $data['items'] = $products;
+
+            return $result->setData($data);
 
         } catch (\Exception $e) {
             $this->logger->error('Export error: ' . $e->getMessage());

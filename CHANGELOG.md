@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-18
+
+### Added
+- **Feed pagination** matching the PrestaShop integration contract on `GET /uduny/export/{slug}`:
+  - `limit` (default `100`) — products per page
+  - `offset` (default `0`) — starting offset
+  - `request_total=1` — adds a `total` field with the full matching product count (ignoring pagination)
+  - Products are ordered by `entity_id` ascending so consecutive pages are stable
+- New `ProductExporter::getTotal()` helper returning the unpaginated matching product count
+
+### Changed
+- JSON feed response is now `{ "items": [...] }` with an optional `total` field (previously `items` only)
+
 ## [1.2.0] - 2026-11-26
 
 ### Added

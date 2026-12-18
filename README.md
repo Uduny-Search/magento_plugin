@@ -121,14 +121,27 @@ Include token via:
 - Header: `X-Uduny-Token: your-token`
 - Bearer header: `Authorization: Bearer your-token`
 
+#### Pagination
+
+The feed is paginated (same contract as the PrestaShop integration):
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `limit` | `100` | Products per page |
+| `offset` | `0` | Starting offset |
+| `request_total` | – | Set to `1` to include the full product count as `total` |
+
+When `request_total=1`, the response includes a `total` field with the number of products matching the export list (ignoring pagination); otherwise the `total` key is omitted. Products are ordered by `entity_id` ascending so consecutive pages are stable.
+
 #### Example Request
 ```bash
-curl -X GET "https://your-store.com/uduny/export/all-products?token=your-token"
+curl -X GET "https://your-store.com/uduny/export/all-products?token=your-token&limit=100&offset=0&request_total=1"
 ```
 
 #### Example Response
 ```json
 {
+  "total": 150,
   "items": [
     {
       "id": "1",

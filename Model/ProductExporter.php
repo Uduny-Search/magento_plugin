@@ -106,12 +106,23 @@ class ProductExporter
     }
 
     /**
-     * Export products based on export list configuration
+     * Default number of products per page, matching the PrestaShop integration.
+     */
+    public const DEFAULT_LIMIT = 100;
+
+    /**
+     * Export products based on export list configuration.
+     *
+     * Pagination follows the PrestaShop integration contract:
+     *   - `limit`  products per page (default 100)
+     *   - `offset` starting offset (default 0)
      *
      * @param ExportListInterface $exportList
+     * @param int $limit
+     * @param int $offset
      * @return array<int, array<string, mixed>>
      */
-    public function export(ExportListInterface $exportList): array
+    public function export(ExportListInterface $exportList, int $limit = self::DEFAULT_LIMIT, int $offset = 0): array
     {
         $this->logger->debug('Starting export for: ' . $exportList->getName());
 
@@ -124,37 +135,16 @@ class ProductExporter
         $exportableAttributes = $this->loadExportableAttributeCodes();
 
         // Build product collection
-        $collection = $this->productCollectionFactory->create();
-        $collection->setStoreId($storeId);
-        $collection->addAttributeToSelect('*');
-        $collection->addUrlRewrite();
+        $collection = $this->buildCollection($exportList, $storeId);
 
-        $this->applyStatusFilter($collection, $exportList->getStatusFilter());
-        $this->applyStockFilter($collection, $exportList->getStockFilter());
-
-        $categoryIds = $exportList->getCategoryIdsArray();
-        if (!empty($categoryIds)) {
-            $collection->addCategoriesFilter(['in' => $categoryIds]);
+        // Pagination (PrestaShop-compatible: limit/offset). A deterministic sort is
+        // required so consecutive pages don't overlap or skip products.
+        $collection->setOrder('entity_id', 'ASC');
+        if ($limit > 0) {
+            $collection->setPageSize($limit);
+            $page = (int) floor(max(0, $offset) / $limit) + 1;
+            $collection->setCurPage($page);
         }
-
-        $excludeCategoryIds = $exportList->getExcludeCategoryIdsArray();
-        if (!empty($excludeCategoryIds)) {
-            $this->applyExcludeCategoryFilter($collection, $excludeCategoryIds);
-        }
-
-        $brandIds = $exportList->getBrandIdsArray();
-        if (!empty($brandIds)) {
-            $collection->addAttributeToFilter('manufacturer', ['in' => $brandIds]);
-        }
-
-        $collection->addAttributeToFilter(
-            'visibility',
-            ['in' => [
-                Visibility::VISIBILITY_IN_CATALOG,
-                Visibility::VISIBILITY_IN_SEARCH,
-                Visibility::VISIBILITY_BOTH,
-            ]]
-        );
 
         $this->logger->debug('Collection size: ' . $collection->getSize());
 
@@ -209,6 +199,65 @@ class ProductExporter
         }
 
         return $items;
+    }
+
+    /**
+     * Get the total number of products matching the export list filters,
+     * ignoring pagination. Used for the PrestaShop-compatible `total` field.
+     *
+     * @param ExportListInterface $exportList
+     * @return int
+     */
+    public function getTotal(ExportListInterface $exportList): int
+    {
+        $storeId = (int) ($exportList->getStoreId() ?: $this->storeManager->getStore()->getId());
+
+        return (int) $this->buildCollection($exportList, $storeId)->getSize();
+    }
+
+    /**
+     * Build the base product collection with all export list filters applied
+     * (no pagination).
+     *
+     * @param ExportListInterface $exportList
+     * @param int $storeId
+     * @return \Magento\Catalog\Model\ResourceModel\Product\Collection
+     */
+    private function buildCollection(ExportListInterface $exportList, int $storeId)
+    {
+        $collection = $this->productCollectionFactory->create();
+        $collection->setStoreId($storeId);
+        $collection->addAttributeToSelect('*');
+        $collection->addUrlRewrite();
+
+        $this->applyStatusFilter($collection, $exportList->getStatusFilter());
+        $this->applyStockFilter($collection, $exportList->getStockFilter());
+
+        $categoryIds = $exportList->getCategoryIdsArray();
+        if (!empty($categoryIds)) {
+            $collection->addCategoriesFilter(['in' => $categoryIds]);
+        }
+
+        $excludeCategoryIds = $exportList->getExcludeCategoryIdsArray();
+        if (!empty($excludeCategoryIds)) {
+            $this->applyExcludeCategoryFilter($collection, $excludeCategoryIds);
+        }
+
+        $brandIds = $exportList->getBrandIdsArray();
+        if (!empty($brandIds)) {
+            $collection->addAttributeToFilter('manufacturer', ['in' => $brandIds]);
+        }
+
+        $collection->addAttributeToFilter(
+            'visibility',
+            ['in' => [
+                Visibility::VISIBILITY_IN_CATALOG,
+                Visibility::VISIBILITY_IN_SEARCH,
+                Visibility::VISIBILITY_BOTH,
+            ]]
+        );
+
+        return $collection;
     }
 
     /**
