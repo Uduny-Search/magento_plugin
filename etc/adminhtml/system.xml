@@ -75,8 +75,7 @@
                        showInWebsite="0"
                        showInStore="0">
                     <label>Master Token</label>
-                    <comment>Authentication token for Uduny server. Keep this secret!</comment>
-                    <validate>required-entry</validate>
+                    <comment>Optional. Leave blank to disable token authentication. If Server Whitelist is also blank, anyone with the export URL can access the data.</comment>
                 </field>
 
                 <!-- Field: Server Whitelist -->

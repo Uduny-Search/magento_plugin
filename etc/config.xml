@@ -24,7 +24,7 @@
             <!-- Group: general -->
             <general>
                 <enabled>0</enabled>                    <!-- Disabled by default -->
-                <master_token></master_token>           <!-- Empty, must be set by admin -->
+                <master_token></master_token>           <!-- Empty disables token authentication -->
                 <server_whitelist></server_whitelist>   <!-- Empty = no whitelist -->
                 <production_mode>0</production_mode>    <!-- Test mode by default -->
                 <debug_mode>0</debug_mode>              <!-- Debug off by default -->
