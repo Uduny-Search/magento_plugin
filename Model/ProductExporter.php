@@ -725,12 +725,12 @@ class ProductExporter
     }
 
     /**
-     * Extract descriptive user-defined product attributes as key => value map.
+     * Extract descriptive user-defined product attributes with store labels and option lists.
      *
      * @param ProductInterface $product
      * @param string[] $exportableAttributeCodes
      * @param string[] $excludeCodes
-     * @return array<string, string>
+     * @return array<string, array{name: string, options: string[]}>
      */
     private function extractAttributes(
         ProductInterface $product,
@@ -744,10 +744,17 @@ class ProductExporter
                 continue;
             }
 
-            $val = $this->getAttributeDisplayValue($product, $code);
-            if ($val !== null && $val !== '') {
-                $attributes[$code] = $val;
+            $options = $this->getAttributeOptions($product, $code);
+            if ($options === []) {
+                continue;
             }
+
+            $attribute = $product->getResource()->getAttribute($code);
+            $label = $attribute ? trim((string) $attribute->getStoreLabel($product->getStoreId())) : '';
+            $attributes[$code] = [
+                'name' => $label !== '' ? $label : ucwords(str_replace('_', ' ', $code)),
+                'options' => $options,
+            ];
         }
 
         return $attributes;
@@ -762,34 +769,28 @@ class ProductExporter
      */
     private function getAttributeDisplayValue(ProductInterface $product, string $code): ?string
     {
+        $options = $this->getAttributeOptions($product, $code);
+        return $options === [] ? null : implode(', ', $options);
+    }
+
+    /** @return string[] */
+    private function getAttributeOptions(ProductInterface $product, string $code): array
+    {
         $raw = $product->getData($code);
         if ($raw === null || $raw === '' || $raw === false) {
-            return null;
+            return [];
         }
 
         $attribute = $product->getResource()->getAttribute($code);
-        if (!$attribute) {
-            return is_scalar($raw) ? trim((string) $raw) : null;
-        }
-
-        if ($attribute->usesSource()) {
-            $text = $product->getAttributeText($code);
-            if (is_array($text)) {
-                $joined = implode(', ', array_filter(array_map('strval', $text)));
-                return $joined !== '' ? $joined : null;
+        $value = $attribute && $attribute->usesSource() ? $product->getAttributeText($code) : $raw;
+        $options = [];
+        foreach (is_array($value) ? $value : [$value] as $option) {
+            if (is_scalar($option) && trim((string) $option) !== '') {
+                $options[] = trim((string) $option);
             }
-            if ($text !== false && $text !== null && (string) $text !== '') {
-                return (string) $text;
-            }
-            return null;
         }
 
-        if (is_scalar($raw)) {
-            $str = trim((string) $raw);
-            return $str !== '' ? $str : null;
-        }
-
-        return null;
+        return $options;
     }
 
     /**

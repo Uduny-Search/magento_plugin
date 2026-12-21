@@ -160,7 +160,7 @@ curl -X GET "https://your-store.com/uduny/export/all-products?token=your-token&l
       "quantity": 100,
       "categories": ["Men", "T-Shirts"],
       "brands": ["Brand Name"],
-      "attributes": { "material": "Cotton" },
+      "attributes": { "material": { "name": "Material", "options": ["Cotton"] } },
       "prices": [
         { "location": "US", "currency": "USD", "price": 99.99, "sale": 79.99 },
         { "location": "IT", "currency": "EUR", "price": 92.50, "sale": 73.90 }
