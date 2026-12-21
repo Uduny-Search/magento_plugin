@@ -67,7 +67,7 @@ Navigate to **Stores → Configuration → UnusualDope → Uduny Settings**
 | Setting | Description |
 |---------|-------------|
 | Enable Module | Enable/disable the module |
-| Master Token | Authentication token for API requests |
+| Master Token | Optional export token. Leaving it blank disables token authentication. |
 | Server Whitelist | IP addresses allowed to access the API (one per line, empty = allow all) |
 | Production Mode | When enabled, frontend script loads on all pages |
 | Debug Mode | Enable logging to `var/log/uduny/` |
@@ -116,7 +116,9 @@ GET /uduny/export/{slug}
 
 #### Authentication
 
-Include token via:
+If both Master Token and Server Whitelist are blank, anyone with the export URL can access the data. Configure the whitelist before clearing the token. For tokenless imports, use the export URL without a query string so Uduny can append pagination parameters.
+
+When a master token is configured, include it using one of these methods:
 - Query parameter: `?token=your-token`
 - Header: `X-Uduny-Token: your-token`
 - Bearer header: `Authorization: Bearer your-token`
