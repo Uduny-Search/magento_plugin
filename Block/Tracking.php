@@ -188,6 +188,13 @@ class Tracking extends Template
 
         return (string) $this->json->serialize($config);
     }
+    public function getCartAddConfigJson(): string
+    {
+        return (string) $this->json->serialize([
+            'cartAddUrl' => $this->getUrl('uduny/cart/add'),
+            'eventUrl' => $this->getUrl('uduny/track/event'),
+        ]);
+    }
 
     /**
      * Get track session URL
