@@ -1,27 +1,18 @@
 <?php
 /**
- * Uduny Storefront Widget & Session Tracking Template
- *
- * Outputs:
- *   1. window.UdunyStoreContext (when multi-currency/multi-location or pricelist mode is active)
- *   2. window.UdunySearch + deferred UdSearch search.js (when Script URL is configured)
- *   3. Magento text/x-magento-init session tracking initializer
+ * Uduny storefront tracking and widget embed.
  *
  * @var \UnusualDope\Uduny\Block\Tracking $block
  * @var \Magento\Framework\Escaper|null $escaper
  * @var \Magento\Framework\View\Helper\SecureHtmlRenderer|null $secureRenderer
  */
-
 if (!$block->shouldTrack()) {
     return;
 }
-
 $escaperInstance = isset($escaper) ? $escaper : $block;
 $scriptUrl = $block->getScriptUrl();
-$outputStoreContext = $block->shouldOutputStoreContext();
-
 $inlineLines = [];
-if ($outputStoreContext) {
+if ($block->shouldOutputStoreContext()) {
     $inlineLines[] = 'window.UdunyStoreContext = ' . $block->getStoreContextJson() . ';';
 }
 if ($scriptUrl !== '') {
@@ -37,9 +28,87 @@ if ($scriptUrl !== '') {
     <?php endif; ?>
 <?php endif; ?>
 <?php if ($scriptUrl !== ''): ?>
+    <script>
+        (function () {
+            if (window.__udunyMagentoCartBound) return;
+            window.__udunyMagentoCartBound = true;
+            var config = <?= /* @noEscape */ $block->getCartAddConfigJson() ?>;
+            var searchUrl = new URL(window.UdunySearch.url);
+            var endpoint = new URL('api/store-event-cms', searchUrl.href.replace(/\/$/, '') + '/');
+            var queue = Promise.resolve();
+            function pullEvents(params) {
+                var key = document.cookie.match(/(?:^|; )form_key=([^;]+)/);
+                if (!key) return Promise.resolve({});
+                return fetch(config.eventUrl, {
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    body: new URLSearchParams(Object.assign({ form_key: decodeURIComponent(key[1]) }, params))
+                }).then(function (response) {
+                    if (!response.ok) throw new Error('Magento event queue returned HTTP ' + response.status);
+                    return response.json();
+                });
+            }
+            function flushEvents(searchSession) {
+                queue = queue.then(async function () {
+                    var events = await pullEvents(searchSession ? { user_session: searchSession } : {});
+                    for (var id of Object.keys(events)) {
+                        try {
+                            var response = await fetch(endpoint, {
+                                method: 'POST', credentials: 'omit', redirect: 'error', keepalive: true,
+                                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(events[id])
+                            });
+                            if (!response.ok || (await response.json()).status !== 'success') {
+                                throw new Error('Uduny rejected ' + events[id].event + ' (HTTP ' + response.status + ')');
+                            }
+                            await pullEvents({ ack: id });
+                        } catch (error) {
+                            console.warn('[Uduny] Conversion delivery failed:', error.message);
+                        }
+                    }
+                }).catch(function (error) { console.warn('[Uduny] Conversion queue unavailable:', error.message); });
+            }
+            window.addEventListener('message', function (event) {
+                var frame = document.getElementById('ud-src-frame');
+                if (event.origin === searchUrl.origin && frame && event.source === frame.contentWindow &&
+                    event.data?.action === 'uds-search-session' && typeof event.data.user_session === 'string') {
+                    flushEvents(event.data.user_session);
+                }
+            });
+            require(['jquery'], function ($) {
+                $(function () { flushEvents(); });
+                $(document).on('ajax:addToCart', function () { flushEvents(); });
+            });
+            var pending = window.__udunyMagentoCartRequests = window.__udunyMagentoCartRequests || {};
+            window.udCustomAddToCart = function (productId, variantId, combinations, userSession) {
+                var key = String(productId) + ':' + String(variantId || 0);
+                if (pending[key]) return pending[key];
+                var body = new FormData();
+                body.append('product_id', String(productId));
+                body.append('variant_id', String(variantId || 0));
+                body.append('qty', '1');
+                if (typeof userSession === 'string') body.append('user_session', userSession);
+                var formKey = document.cookie.match(/(?:^|; )form_key=([^;]+)/);
+                if (formKey) body.append('form_key', decodeURIComponent(formKey[1]));
+                var request = fetch(config.cartAddUrl, {
+                    method: 'POST', credentials: 'same-origin', body: body,
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function (response) {
+                    return response.json().then(function (data) {
+                        if (!response.ok || !data.success) throw new Error(data.message || 'Could not add product to cart');
+                        return data;
+                    });
+                }).then(function (data) {
+                    flushEvents();
+                    require(['Magento_Customer/js/customer-data'], function (customerData) { customerData.reload(['cart'], true); });
+                    return data;
+                });
+                pending[key] = request;
+                request.then(function () { delete pending[key]; }, function () { delete pending[key]; });
+                return request;
+            };
+        }());
+    </script>
     <script src="<?= $escaperInstance->escapeUrl($scriptUrl) ?>" defer="defer"></script>
 <?php endif; ?>
-
 <script type="text/x-magento-init">
 {
     "*": {

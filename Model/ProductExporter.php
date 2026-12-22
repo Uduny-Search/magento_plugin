@@ -19,6 +19,7 @@ use Magento\Catalog\Model\Product\Visibility;
 use Magento\Catalog\Model\ResourceModel\Category\CollectionFactory as CategoryCollectionFactory;
 use Magento\Catalog\Model\ResourceModel\Product\Attribute\CollectionFactory as AttributeCollectionFactory;
 use Magento\Catalog\Model\ResourceModel\Product\CollectionFactory as ProductCollectionFactory;
+use Magento\CatalogInventory\Api\StockConfigurationInterface;
 use Magento\ConfigurableProduct\Model\Product\Type\Configurable;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\UrlInterface;
@@ -82,6 +83,8 @@ class ProductExporter
      */
     private Logger $logger;
 
+    private StockConfigurationInterface $stockConfiguration;
+
     /**
      * Constructor
      */
@@ -93,7 +96,8 @@ class ProductExporter
         ResourceConnection $resourceConnection,
         PriceContextResolver $priceContextResolver,
         Config $config,
-        Logger $logger
+        Logger $logger,
+        StockConfigurationInterface $stockConfiguration
     ) {
         $this->productCollectionFactory = $productCollectionFactory;
         $this->categoryCollectionFactory = $categoryCollectionFactory;
@@ -103,6 +107,7 @@ class ProductExporter
         $this->priceContextResolver = $priceContextResolver;
         $this->config = $config;
         $this->logger = $logger;
+        $this->stockConfiguration = $stockConfiguration;
     }
 
     /**
@@ -159,9 +164,7 @@ class ProductExporter
         // required so consecutive pages don't overlap or skip products.
         $collection->setOrder('entity_id', 'ASC');
         if ($limit > 0) {
-            $collection->setPageSize($limit);
-            $page = (int) floor(max(0, $offset) / $limit) + 1;
-            $collection->setCurPage($page);
+            $collection->getSelect()->limit($limit, $offset);
         }
 
         $this->logger->debug('Collection size: ' . $collection->getSize());
@@ -244,10 +247,13 @@ class ProductExporter
     private function buildCollection(ExportListInterface $exportList, int $storeId)
     {
         $collection = $this->productCollectionFactory->create();
-        $collection->setStoreId($storeId);
+        $collection->addStoreFilter($storeId);
         $collection->addAttributeToSelect('*');
         $collection->addUrlRewrite();
 
+        // Product lists contain WooCommerce products, not products without SKUs.
+        $collection->addAttributeToFilter('sku', ['notnull' => true]);
+        $collection->addAttributeToFilter('sku', ['neq' => '']);
         $this->applyStatusFilter($collection, $exportList->getStatusFilter());
         $this->applyStockFilter($collection, $exportList->getStockFilter());
 
@@ -383,6 +389,9 @@ class ProductExporter
 
         $children = [];
         foreach ($usedProducts as $child) {
+            if (!$child->isSalable()) {
+                continue;
+            }
             if ($statusFilter === ExportListInterface::STATUS_ENABLED
                 && (int) $child->getStatus() !== Status::STATUS_ENABLED
             ) {
@@ -467,15 +476,13 @@ class ProductExporter
             }
         }
 
-        // Additional descriptive attributes
-        $attributes = $this->extractAttributes($product, $exportableAttributes, $superAttributeCodes);
-
         // Build variants for configurable products
         $variants = [];
         if ($product->getTypeId() === Configurable::TYPE_CODE && !empty($children)) {
             $variants = $this->buildVariants(
                 $children,
                 $superAttributes,
+                $storeId,
                 $stockFilter,
                 $productUrl,
                 $imageUrl,
@@ -496,6 +503,9 @@ class ProductExporter
             $prices = $includePrices ? $this->aggregateParentPricesFromVariants($variants) : [];
         } else {
             $quantity = $this->normalizeQuantity($stockMap[$productId]['qty'] ?? 0.0);
+            if (!$this->isStockManaged($stockMap[$productId] ?? null, $storeId)) {
+                $quantity = !empty($stockMap[$productId]['is_in_stock']) ? 1 : 0;
+            }
             $primaryPrice = $this->priceContextResolver->resolvePriceForContext(
                 $product,
                 $primaryContext,
@@ -526,16 +536,13 @@ class ProductExporter
             'brands' => $brands,
         ];
 
-        if (!empty($attributes)) {
-            $item['attributes'] = $attributes;
-        }
-
         if ($includePrices) {
             // Guaranteed indexed JSON array: [{ location, currency, price, sale }, ...]
             $item['prices'] = array_values($prices);
         }
 
         if (!empty($variants)) {
+            $item['attributes'] = $this->extractVariantAttributes($product, $superAttributes);
             $item['variants'] = array_values($variants);
         }
 
@@ -560,6 +567,7 @@ class ProductExporter
     private function buildVariants(
         array $children,
         array $superAttributes,
+        int $storeId,
         ?string $stockFilter,
         string $parentUrl,
         ?string $parentImageUrl,
@@ -592,6 +600,9 @@ class ProductExporter
                 $indexedPrices
             );
             $childQty = $this->normalizeQuantity($childStock['qty']);
+            if (!$this->isStockManaged($childStock, $storeId)) {
+                $childQty = $childStock['is_in_stock'] ? 1 : 0;
+            }
             $childImage = $this->getProductImageUrl($child, $mediaBaseUrl) ?: $parentImageUrl;
 
             $combinations = [];
@@ -600,6 +611,8 @@ class ProductExporter
                 $val = $this->getAttributeDisplayValue($child, $code);
                 if ($val !== null && $val !== '') {
                     $combinations[] = [
+                        'id_group' => 0,
+                        'id_value' => 0,
                         'group' => $groupLabel,
                         'value' => $val,
                     ];
@@ -615,6 +628,7 @@ class ProductExporter
 
             $variant = [
                 'variant_id' => (string) $childId,
+                'reference' => (string) $child->getSku(),
                 'name' => (string) $child->getName(),
                 'price' => $childPrice['price'],
                 'sale' => $childPrice['sale'],
@@ -760,6 +774,26 @@ class ProductExporter
         return $attributes;
     }
 
+    private function extractVariantAttributes(ProductInterface $product, array $superAttributes): array
+    {
+        $attributes = [];
+        foreach ($superAttributes as $code => $label) {
+            $attribute = $product->getResource()->getAttribute($code);
+            $options = $attribute && $attribute->usesSource()
+                ? $attribute->getSource()->getAllOptions(false)
+                : [];
+            $values = [];
+            foreach ($options as $option) {
+                if (isset($option['label']) && trim((string) $option['label']) !== '') {
+                    $values[] = (string) $option['label'];
+                }
+            }
+            $attributes[$code] = ['name' => $label, 'options' => array_values(array_unique($values))];
+        }
+
+        return $attributes;
+    }
+
     /**
      * Get human-readable attribute value (resolves select/multiselect option labels).
      *
@@ -822,6 +856,17 @@ class ProductExporter
         return array_values(array_unique($codes));
     }
 
+    private function isStockManaged(?array $stock, int $storeId): bool
+    {
+        if ($stock === null) {
+            return (bool) $this->stockConfiguration->getManageStock($storeId);
+        }
+
+        return $stock['use_config_manage_stock']
+            ? (bool) $this->stockConfiguration->getManageStock($storeId)
+            : (bool) $stock['manage_stock'];
+    }
+
     /**
      * Batch-load stock quantities and availability for product IDs.
      *
@@ -839,7 +884,7 @@ class ProductExporter
         $table = $this->resourceConnection->getTableName('cataloginventory_stock_item');
 
         $select = $connection->select()
-            ->from($table, ['product_id', 'qty', 'is_in_stock', 'backorders'])
+            ->from($table, ['product_id', 'qty', 'is_in_stock', 'backorders', 'manage_stock', 'use_config_manage_stock'])
             ->where('product_id IN (?)', $productIds)
             ->where('stock_id = ?', 1);
 
@@ -850,6 +895,8 @@ class ProductExporter
                 'qty' => (float) $row['qty'],
                 'is_in_stock' => (bool) $row['is_in_stock'],
                 'backorders' => (int) $row['backorders'],
+                'manage_stock' => (bool) $row['manage_stock'],
+                'use_config_manage_stock' => (bool) $row['use_config_manage_stock'],
             ];
         }
 
